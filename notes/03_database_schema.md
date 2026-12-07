@@ -4,12 +4,52 @@ FleetGuard uses **PostgreSQL 16** with 4 core tables and 2 performance indexes.
 
 ---
 
-## Entity Relationship Overview
+## Entity Relationship Diagram
 
-```
-machines (1) ──────< (N) telemetry
-machines (1) ──────< (N) predictions
-machines (1) ──────< (N) alerts
+```mermaid
+erDiagram
+    machines ||--o{ telemetry : "generates"
+    machines ||--o{ predictions : "receives"
+    machines ||--o{ alerts : "triggers"
+
+    machines {
+        INTEGER machine_id PK
+        VARCHAR_50 machine_name
+        VARCHAR_50 model
+        INTEGER age
+        VARCHAR_20 risk_level
+        FLOAT failure_probability
+        TIMESTAMP updated_at
+    }
+
+    telemetry {
+        SERIAL id PK
+        INTEGER machine_id FK
+        TIMESTAMP timestamp
+        FLOAT volt
+        FLOAT rotate
+        FLOAT pressure
+        FLOAT vibration
+    }
+
+    predictions {
+        SERIAL id PK
+        INTEGER machine_id FK
+        FLOAT failure_probability
+        VARCHAR_20 risk_level
+        TEXT recommended_action
+        JSONB explanation
+        TIMESTAMP created_at
+    }
+
+    alerts {
+        SERIAL id PK
+        INTEGER machine_id FK
+        VARCHAR_20 risk_level
+        TEXT message
+        BOOLEAN resolved
+        TIMESTAMP created_at
+    }
 ```
 
 ---
@@ -72,3 +112,4 @@ Tracks active and resolved critical-risk alerts per machine.
 ## Indexes
 - `idx_telemetry_machine ON telemetry(machine_id, timestamp DESC)` — speeds up fetching the latest `N` telemetry rows per vehicle (used by charts and `consumer.py`'s rolling 50-row `AVG`/`STDDEV` query).
 - `idx_predictions_machine ON predictions(machine_id)` — speeds up per-machine prediction lookups and `reset_db()`.
+

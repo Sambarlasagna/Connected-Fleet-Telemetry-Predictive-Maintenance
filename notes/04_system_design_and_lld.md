@@ -1,16 +1,116 @@
 # 04 — System Design & Low-Level Design (LLD)
 
 ## High-Level Architecture (HLD)
-FleetGuard separates **low-latency live inference** from **heavy batch retraining**:
-1. **Ingestion & Simulation:** `SimulationRunner` ticks `VehicleState` instances (or external producers publish to Kafka `vehicle-telemetry`).
-2. **Inference Service:** `ml_service.py` loads `rf_model.pkl` once and exposes `predict_fast()` (~5 ms, no SHAP) for the hot loop and `predict()` (~2 s, with SHAP) for on-demand detail views.
-3. **Storage:** PostgreSQL stores current machine state (`machines`), time-series readings (`telemetry`), prediction history (`predictions`), and active incidents (`alerts`).
-4. **API & UI:** FastAPI exposes REST + Prometheus `/metrics`; React polls every 3s during active simulations.
-5. **Batch Retraining:** Airflow triggers PySpark + MLflow weekly to retrain on historical data without impacting live API latency.
+
+```mermaid
+flowchart LR
+    subgraph Live["Loop 1: Real-Time Inference"]
+        SIM["Simulator / Vehicles"] -->|"JSON event"| KAFKA["Kafka (vehicle-telemetry)"]
+        SIM -->|"Direct DB mode"| API["FastAPI Backend"]
+        KAFKA --> CONS["Kafka Consumer"]
+        CONS -->|"predict_fast (~5ms)"| ML["RandomForest + SHAP"]
+        API -->|"predict_fast / SHAP (~2s)"| ML
+        CONS --> DB[("PostgreSQL")]
+        API <--> DB
+        UI["React Dashboard"] <-->|"REST + 3s poll"| API
+    end
+
+    subgraph Batch["Loop 2: Weekly Retraining (Airflow)"]
+        AF["Airflow DAG"] -->|"Export CSV"| SP["PySpark (3h/24h features)"]
+        SP --> TR["sklearn Sweep + MLflow"]
+        TR -->|"Promote best"| ML
+    end
+
+    subgraph Ops["Loop 3: Observability"]
+        API -->|"/metrics & /api/metrics/fleet"| PROM["Prometheus"]
+        PROM --> GRAF["Grafana"]
+    end
+```
+
+### Component Summary
+
+| Component | Layer | Responsibility | Latency / Cadence |
+|---|---|---|---|
+| `SimulationRunner` + `VehicleState` | Ingestion | Generates 4 sensor signals + rolling buffers | `1x`–`5x` ticks/sec |
+| `producer.py` / `consumer.py` | Streaming | Buffers events in Kafka, computes 50-row DB stats | Real-time (`~5 ms` inference) |
+| `ml_service.py` | Inference | `predict_fast()` for ticks; `predict()` + SHAP for UI | `~5 ms` fast / `~2 s` SHAP |
+| `FastAPI` (`backend/`) | API | Serves REST endpoints, runs simulator, exports `/metrics` | `< 50 ms` (except SHAP) |
+| `React` (`frontend/`) | UI | Polls fleet status & renders charts + SHAP bars | `3 s` polling interval |
+| `Airflow` + `PySpark` + `MLflow` | Retraining | Weekly data export, rolling features, sweep & promotion | Weekly (Sun 2:00 AM UTC) |
 
 ---
 
-## Low-Level Design (LLD)
+## Live Sequence Diagram
+
+```mermaid
+sequenceDiagram
+    participant UI as React Dashboard
+    participant API as FastAPI (simulation.py)
+    participant SIM as SimulationRunner
+    participant ML as ml_service.py
+    participant DB as PostgreSQL
+
+    UI->>API: POST /api/simulation/start
+    API->>SIM: runner.start(machines 1..10)
+    loop Every tick (1 / speed sec)
+        SIM->>SIM: vehicle.tick() + feature_vector()
+        SIM->>ML: predict_fast(27 features)
+        ML-->>SIM: (prob, risk_level, action)
+        SIM->>DB: INSERT telemetry + predictions, UPDATE machines/alerts
+    end
+    loop Every 3s while running
+        UI->>API: GET /api/fleet & /api/vehicles
+        API->>DB: SELECT latest fleet & machine states
+        DB-->>UI: Updated cards & risk levels
+    end
+    UI->>API: GET /api/vehicles/{id}/prediction
+    API->>ML: predict(features) with SHAP TreeExplainer
+    ML-->>UI: Top 8 SHAP feature contributions
+```
+
+---
+
+## Low-Level Design (LLD) — Core Classes & Modules
+
+```mermaid
+classDiagram
+    class SimulationRunner {
+        -Lock _lock
+        -Thread _thread
+        -Dict~int, VehicleState~ _vehicles
+        +bool is_running
+        +int tick_count
+        +start(get_db, machine_ids, scenario, speed, demo)
+        +stop()
+        +reset_db(db)
+        +get_status()
+        -_run_loop()
+    }
+
+    class VehicleState {
+        +int machine_id
+        +str scenario
+        +float degradation
+        -deque _short_buf
+        -deque _long_buf
+        +tick() Dict
+        +feature_vector() Dict
+        +telemetry_row() Dict
+        +set_scenario(scenario)
+    }
+
+    class MLService {
+        -_model Pipeline
+        -_explainer TreeExplainer
+        -_feature_cols List~str~
+        +predict_fast(features) Tuple
+        +predict(features) Tuple
+        -_classify(prob) Tuple
+    }
+
+    SimulationRunner "1" *-- "10" VehicleState : manages
+    SimulationRunner --> MLService : calls predict_fast()
+```
 
 ### 1. Simulation Engine (`simulator/`)
 - **`scenarios.py`:** Pure, stateless functions (`scenario_normal`, `scenario_overheat`, `scenario_voltage_spike`, `scenario_bearing_wear`, `scenario_degradation`, `scenario_random_fault`) that take `(sensors, degradation)` and return Gaussian-noised sensor values shifted by degradation `d ∈ [0.0, 1.0]`. Also defines `DEMO_SCRIPT`.
@@ -50,3 +150,4 @@ FleetGuard separates **low-latency live inference** from **heavy batch retrainin
 2. **Direct DB fallback in `runner.py`:** `_KAFKA_AVAILABLE = False` lets local `.\start.ps1` dev mode work without running a separate `consumer.py` process.
 3. **Compressed rolling windows in simulator:** `60` and `240` ticks stand in for `3h` and `24h` so fault progressions are visible in 15–90 seconds during demos.
 4. **Polling (`3s`) vs. WebSockets:** `FleetDashboard.jsx` polls `/api/fleet` and `/api/vehicles` every 3s while `is_running` is true — simpler state sync and zero persistent socket overhead for a dashboard.
+
