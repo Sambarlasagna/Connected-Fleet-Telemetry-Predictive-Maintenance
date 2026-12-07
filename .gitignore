@@ -27,6 +27,7 @@ Thumbs.db
 
 # Docker
 *.log
+airflow/logs/
 # Production secrets
 .env
 terraform.tfstate*

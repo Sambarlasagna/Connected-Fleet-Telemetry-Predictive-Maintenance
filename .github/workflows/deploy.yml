@@ -8,7 +8,7 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_PREFIX: ${{ github.repository_owner }}/fleetguard
+  IMAGE_PREFIX: sambarlasagna/fleetguard
 
 jobs:
   # ── Test ────────────────────────────────────────────────────────────────────
@@ -154,7 +154,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Skip deploy if EC2_HOST is not configured
+        if: ${{ secrets.EC2_HOST == '' }}
+        run: echo "EC2_HOST secret is not set — skipping AWS EC2 deployment."
+
       - name: Deploy via SSH
+        if: ${{ secrets.EC2_HOST != '' }}
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.EC2_HOST }}
@@ -187,6 +192,7 @@ jobs:
             echo "Deployment complete: $(date)"
 
       - name: Deployment summary
+        if: ${{ secrets.EC2_HOST != '' }}
         run: |
           echo "## Deployment Complete" >> $GITHUB_STEP_SUMMARY
           echo "- **Commit**: ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY

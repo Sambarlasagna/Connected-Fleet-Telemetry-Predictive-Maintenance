@@ -13,7 +13,9 @@ import pickle
 import numpy as np
 from typing import Dict, List, Tuple
 
-MODEL_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "..", "ml", "model")
+_LOCAL_MODEL_DIR  = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "ml", "model"))
+_DOCKER_MODEL_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "ml", "model"))
+MODEL_DIR  = _DOCKER_MODEL_DIR if os.path.exists(_DOCKER_MODEL_DIR) else _LOCAL_MODEL_DIR
 MODEL_PATH = os.path.join(MODEL_DIR, "rf_model.pkl")
 META_PATH  = os.path.join(MODEL_DIR, "model_meta.json")
 

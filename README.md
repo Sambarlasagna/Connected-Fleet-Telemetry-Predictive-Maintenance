@@ -26,7 +26,7 @@
 FleetGuard monitors a fleet of vehicles in real time, ingesting sensor telemetry through Kafka, engineering features with PySpark, predicting mechanical failure risk with a trained RandomForest model, and surfacing everything through a live React dashboard. The system detects risk before failures happen and explains *why* using SHAP feature attribution.
 
 A recruiter or engineer can open the dashboard and:
-- See all 20 vehicles with live health status (🟢 Healthy → 🟡 At Risk → 🔴 Critical)
+- See all 100 fleet vehicles with live health status (🟢 Healthy → 🟡 At Risk → 🔴 Critical)
 - Click any vehicle to see live telemetry charts and failure probability
 - Understand the prediction via SHAP feature contribution bars
 - Start a simulation and watch vehicles degrade in real time
@@ -169,7 +169,9 @@ Training runs, hyperparameters, and metrics are tracked in MLflow. The hyperpara
 │   ├── nginx/nginx.prod.conf  # Reverse proxy config
 │   └── scripts/deploy.sh      # Manual deploy script
 │
+├── notes/                     # Architecture, DB schema, LLD & interview notes
 ├── .github/workflows/deploy.yml  # CI/CD pipeline
+├── start.ps1                     # One-command Windows dev launcher
 ├── docker-compose.yml             # Local development stack
 ├── docker-compose.prod.yml        # Production stack
 ├── docker-compose.airflow.yml     # Airflow add-on stack
@@ -211,6 +213,19 @@ That's it. It starts Docker services, backend, and frontend automatically — ea
 | Dashboard | http://localhost:5173 |
 | API docs | http://localhost:8000/docs |
 | Health check | http://localhost:8000/health |
+
+### 🐳 Full Docker stack (includes Kafka consumer, Prometheus & Grafana)
+
+```bash
+docker compose up -d --build
+```
+
+| Service | URL | Credentials |
+|---|---|---|
+| Dashboard | http://localhost:5173 | — |
+| API docs | http://localhost:8000/docs | — |
+| Prometheus | http://localhost:9090 | — |
+| Grafana | http://localhost:3000 | `admin` / `fleetguard` |
 
 ---
 
@@ -337,7 +352,7 @@ Full guide: [`DEPLOY.md`](DEPLOY.md)
 
 The full journey a user experiences:
 
-1. Open the dashboard → see 20 vehicles with health status
+1. Open the dashboard → see 100 fleet vehicles with health status
 2. Click **Start Simulation** → choose `bearing_wear` scenario
 3. Watch Vehicle 3 → voltage drops, vibration rises
 4. Risk badge flips: 🟢 → 🟡 → 🔴
@@ -349,6 +364,17 @@ The full journey a user experiences:
 
 ---
 
+## Project Notes & System Design
+
+Detailed architecture, database schema, low-level design, and interview notes are in [`notes/`](notes/):
+- [01 — Project Overview & Workflow](notes/01_project_overview_and_workflow.md)
+- [02 — Tools & Libraries Reference](notes/02_tools_and_libraries.md)
+- [03 — Database Schema](notes/03_database_schema.md)
+- [04 — System Design & LLD](notes/04_system_design_and_lld.md)
+- [05 — Interview Q&A Guide](notes/05_interview_qa.md)
+
+---
+
 ## License
 
-MIT — see [LICENSE](LICENSE)
+MIT
